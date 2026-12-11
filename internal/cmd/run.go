@@ -62,6 +62,9 @@ func StartServiceWithPluginHost(cfg *config.Config, configPath string, localPass
 		return err
 	}
 
+	if cfg.Models.EarlyCodex != "" {
+		watchCatalogReload(runCtx)
+	}
 	err = service.Run(runCtx)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Errorf("proxy service exited with error: %v", err)

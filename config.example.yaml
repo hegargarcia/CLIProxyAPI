@@ -18,6 +18,7 @@ config-version: 8
 models:
   catalog: ""
   codex-catalog: ""
+  early-codex: "" # Optional absolute path to early Codex entries (docs/early-codex.md)
   devin-catalog: ""
 
 # Listener, TLS, network discovery, and server operation.

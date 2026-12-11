@@ -52,6 +52,8 @@ type catalogUpdater struct {
 	mu              sync.Mutex
 	source          string
 	proxyURL        string
+	earlyFile       string
+	publishEarly    func([]byte, []earlyCodexModel) ([]string, error)
 	generation      uint64
 	requestSeq      uint64
 	publishedSeq    uint64
@@ -76,13 +78,17 @@ func (u *catalogUpdater) configure(ctx context.Context, source string) {
 }
 
 func (u *catalogUpdater) configureWithProxy(ctx context.Context, source, proxyURL string) {
+	u.configureSource(ctx, source, proxyURL, "")
+}
+
+func (u *catalogUpdater) configureSource(ctx context.Context, source, proxyURL, earlyFile string) {
 	proxyKey := ""
 	if isRemoteCatalogSource(source) {
 		proxyKey = strings.TrimSpace(proxyURL)
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.cancel != nil && u.source == source && u.proxyURL == proxyKey && u.parentDone == ctx.Done() && u.ctx.Err() == nil {
+	if u.cancel != nil && u.source == source && u.earlyFile == earlyFile && u.proxyURL == proxyKey && u.parentDone == ctx.Done() && u.ctx.Err() == nil {
 		return
 	}
 	if u.cancel != nil {
@@ -91,6 +97,7 @@ func (u *catalogUpdater) configureWithProxy(ctx context.Context, source, proxyUR
 	u.generation++
 	u.publishedSeq = 0
 	u.source = source
+	u.earlyFile = earlyFile
 	u.proxyURL = proxyKey
 	refreshCtx, cancel := context.WithCancel(ctx)
 	u.cancel = cancel
@@ -159,7 +166,7 @@ func (u *catalogUpdater) refresh(ctx context.Context, source string, generation 
 		u.mu.Unlock()
 		return
 	}
-	changed, errPublish := u.publish(data)
+	changed, errPublish := u.publishCatalog(data)
 	if errPublish == nil {
 		u.publishedSeq = seq
 	}
@@ -267,7 +274,7 @@ func (u *catalogUpdater) refreshOnDemandWithProxy(ctx context.Context, fallbackS
 			Refreshed: true,
 		}, nil
 	}
-	changed, errPublish := u.publish(data)
+	changed, errPublish := u.publishCatalog(data)
 	if errPublish == nil {
 		u.publishedSeq = seq
 	}
@@ -383,12 +390,19 @@ func validateCatalogBytes(data []byte) error {
 }
 
 func publishCatalogBytes(data []byte) ([]string, error) {
+	return publishGeneralCatalog(data, nil)
+}
+
+func publishGeneralCatalog(data []byte, additions []earlyCodexModel) ([]string, error) {
 	var parsed staticModelsJSON
 	if errUnmarshal := json.Unmarshal(data, &parsed); errUnmarshal != nil {
 		return nil, errUnmarshal
 	}
 	if errValidate := validateModelsCatalog(&parsed); errValidate != nil {
 		return nil, errValidate
+	}
+	if err := addEarlyRoutes(&parsed, additions); err != nil {
+		return nil, err
 	}
 	old := getModels()
 	if len(parsed.Meta) == 0 && old != nil {
@@ -414,8 +428,10 @@ func dynamicCatalogFetcherWithSource(embedded []byte, urls *[]string, validate f
 var generalCatalogUpdater = &catalogUpdater{
 	fetchWithSource: dynamicCatalogFetcherWithSource(embeddedModelsJSON, &modelsURLs, validateCatalogBytes),
 	publish:         publishCatalogBytes,
+	publishEarly:    publishGeneralCatalog,
 }
 var codexCatalogUpdater = &catalogUpdater{
+	publishEarly:    publishEarlyCodexCatalog,
 	fetchWithSource: dynamicCatalogFetcherWithSource(embeddedCodexClientModelsJSON, &codexClientModelsURLs, ValidateCodexClientModelsJSON),
 	publish: func(data []byte) ([]string, error) {
 		_, errLoad := loadCodexClientModelsFromBytes(data, "catalog")
@@ -652,8 +668,8 @@ func configureCatalogs(ctx context.Context, sources CatalogSources, local, home 
 		return
 	}
 	sources = effectiveCatalogSources(sources, local, home)
-	generalCatalogUpdater.configureWithProxy(ctx, sources.Catalog, proxyURL)
-	codexCatalogUpdater.configureWithProxy(ctx, sources.CodexCatalog, proxyURL)
+	generalCatalogUpdater.configureSource(ctx, sources.Catalog, proxyURL, sources.EarlyCodex)
+	codexCatalogUpdater.configureSource(ctx, sources.CodexCatalog, proxyURL, sources.EarlyCodex)
 	devinCatalogUpdater.configureWithProxy(ctx, sources.DevinCatalog, proxyURL)
 }
 
@@ -667,10 +683,11 @@ func effectiveCatalogSources(sources CatalogSources, local, home bool) CatalogSo
 	general := selectSource(sources.Catalog)
 	devin := selectSource(sources.DevinCatalog)
 	if home {
+		sources.EarlyCodex = ""
 		general = "disabled"
 		devin = "disabled"
 	}
-	return CatalogSources{Catalog: general, CodexCatalog: selectSource(sources.CodexCatalog), DevinCatalog: devin}
+	return CatalogSources{EarlyCodex: sources.EarlyCodex, Catalog: general, CodexCatalog: selectSource(sources.CodexCatalog), DevinCatalog: devin}
 }
 
 func validateDevinCatalogBytes(data []byte) error {

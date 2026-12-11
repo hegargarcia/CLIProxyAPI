@@ -169,6 +169,16 @@ func buildCodexClientModelsWithToolCapabilities(models []map[string]any, provide
 		result = append(result, entry)
 	}
 
+	if cmp, ok := compareDottedVersions(clientVersion, "0.177.1"); ok && cmp >= 0 {
+		for _, entry := range result {
+			messages, _ := entry["model_messages"].(map[string]any)
+			template, _ := messages["instructions_template"].(string)
+			if template != "" && entry["base_instructions"] == template {
+				delete(entry, "base_instructions")
+			}
+		}
+	}
+
 	applyCodexClientNonTemplatePriorities(result, templates)
 
 	sort.SliceStable(result, func(i, j int) bool {

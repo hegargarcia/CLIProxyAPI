@@ -2277,3 +2277,15 @@ func TestCodexClientModelsResponse_EmbeddedGPT62SolAndGPT55OmitAudio(t *testing.
 		}
 	}
 }
+
+func TestCodexDuplicateInstructions(t *testing.T) {
+	available := []map[string]any{{"id": "custom"}}
+	for _, v := range []string{"0.177.1", "0.176.0", "", "unknown", "0.178.0"} {
+		entry := BuildResponseForClient(available, nil, false, v)["models"].([]map[string]any)[0]
+		template := entry["model_messages"].(map[string]any)["instructions_template"]
+		_, hasBase := entry["base_instructions"]
+		if template != codexClientFallbackInstructions || hasBase != (v != "0.177.1" && v != "0.178.0") {
+			t.Fatalf("incorrect fallback for %q", v)
+		}
+	}
+}

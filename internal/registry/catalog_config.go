@@ -9,6 +9,7 @@ import (
 // CatalogSources overrides the source of each model catalog independently.
 // Empty values retain the process default (embedded or official remote catalogs).
 type CatalogSources struct {
+	EarlyCodex   string `yaml:"early-codex" json:"early-codex,omitempty"`
 	Catalog      string `yaml:"catalog" json:"catalog,omitempty"`
 	CodexCatalog string `yaml:"codex-catalog" json:"codex-catalog,omitempty"`
 	DevinCatalog string `yaml:"devin-catalog" json:"devin-catalog,omitempty"`
@@ -16,6 +17,9 @@ type CatalogSources struct {
 
 // Validate rejects relative paths and unsupported URL schemes.
 func (m CatalogSources) Validate() error {
+	if m.EarlyCodex != "" && !filepath.IsAbs(m.EarlyCodex) {
+		return fmt.Errorf("models.early-codex must be an absolute local path")
+	}
 	for name, source := range map[string]string{"catalog": m.Catalog, "codex-catalog": m.CodexCatalog, "devin-catalog": m.DevinCatalog} {
 		if source == "" || filepath.IsAbs(source) {
 			continue
